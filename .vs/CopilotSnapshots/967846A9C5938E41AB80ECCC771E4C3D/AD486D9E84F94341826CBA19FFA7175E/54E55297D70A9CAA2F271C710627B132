@@ -1,0 +1,130 @@
+﻿int main() {
+    // Init GLFW
+    glfwInit();
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+    GLFWwindow* window = glfwCreateWindow(800, 600, "OpenGL Window", nullptr, nullptr);
+    if (!window) {
+        std::cout << "Error creando ventana\n";
+        glfwTerminate();
+        return -1;
+    }
+
+    glfwMakeContextCurrent(window);
+    gladLoadGL();
+
+    // Variables globales ahora locales
+    GLuint VAO = 0, VBO = 0, EBO = 0;
+    std::vector<VertexSquare> verts;
+    std::vector<GLuint> indices;
+
+    int cols = 80, rows = 80;
+    float startX = -1.0f, startY = -1.0f;
+    float cellW = 2.0f / cols;
+    float cellH = 2.0f / rows;
+
+    GLfloat baseColor[4] = { 0.2f,0.2f,0.2f,1.0f };
+    GLfloat lineColor[4] = { 1.0f,0.0f,0.0f,1.0f };
+
+    int x0 = 25, y0 = 12, x1 = 70, y1 = 25;
+
+    // -------- CREAR GRID ----------
+    for (int y = 0;y < rows;y++) {
+        for (int x = 0;x < cols;x++) {
+            float cx = startX + (x + 0.5f) * cellW;
+            float cy = startY + (y + 0.5f) * cellH;
+
+            float hw = cellW * 0.5f;
+            float hh = cellH * 0.5f;
+
+            VertexSquare v0 = { {cx + hw, cy + hh, 0}, {baseColor[0],baseColor[1],baseColor[2],1} };
+            VertexSquare v1 = { {cx + hw, cy - hh, 0}, {baseColor[0],baseColor[1],baseColor[2],1} };
+            VertexSquare v2 = { {cx - hw, cy - hh, 0}, {baseColor[0],baseColor[1],baseColor[2],1} };
+            VertexSquare v3 = { {cx - hw, cy + hh, 0}, {baseColor[0],baseColor[1],baseColor[2],1} };
+
+            GLuint base = verts.size();
+            verts.push_back(v0);
+            verts.push_back(v1);
+            verts.push_back(v2);
+            verts.push_back(v3);
+
+            indices.push_back(base + 0);
+            indices.push_back(base + 1);
+            indices.push_back(base + 2);
+            indices.push_back(base + 0);
+            indices.push_back(base + 2);
+            indices.push_back(base + 3);
+        }
+    }
+
+    // -------- BRESENHAM ----------
+    auto setPixel = [&](int cx, int cy) {
+        if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return;
+        size_t idx = (cy * cols + cx) * 4;
+        for (int i = 0;i < 4;i++) {
+            verts[idx + i].color[0] = lineColor[0];
+            verts[idx + i].color[1] = lineColor[1];
+            verts[idx + i].color[2] = lineColor[2];
+        }
+        };
+
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+
+    while (true) {
+        setPixel(x0, y0);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+
+    // -------- VAO/VBO/EBO ----------
+    glGenVertexArrays(1, &VAO);
+    glGenBuffers(1, &VBO);
+    glGenBuffers(1, &EBO);
+
+    glBindVertexArray(VAO);
+
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(VertexSquare), verts.data(), GL_STATIC_DRAW);
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(VertexSquare), (void*)0);
+    glEnableVertexAttribArray(0);
+
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(VertexSquare), (void*)(offsetof(VertexSquare, color)));
+    glEnableVertexAttribArray(1);
+
+    // -------- SHADER ----------
+    ShaderClass shader("vertex.vs", "fragment.fs");
+    Origin origin;
+
+    glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
+
+    // -------- LOOP ----------
+    while (!glfwWindowShouldClose(window)) {
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        shader.Activate(shader.ID);
+
+        glBindVertexArray(VAO);
+        glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_INT, 0);
+
+        origin.draw();
+
+        glfwSwapBuffers(window);
+        glfwPollEvents();
+    }
+
+    shader.Delete(shader.ID);
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    return 0;
+}
